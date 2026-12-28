@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f1115">
+  <title>Fretboard Trainer</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+      navigator.serviceWorker.register('./sw.js').catch(error => {
+        console.error('Не удалось зарегистрировать сервис-воркер', error);
+      });
+    }
+  </script>
+</head>
+<body>
+  <button id="preview" aria-pressed="false">393 × 873 px</button>
+  <main id="screen">
+    <section id="home">
+    <header>
+      <h1><svg viewBox="0 0 36 36" aria-hidden="true">
+        <g transform="rotate(32 18 18)" fill="currentColor">
+          <path d="M11 6Q11 3 14 3H22Q25 3 25 6V21L22 26V36H14V26L11 21Z"/>
+          <path d="M8 8H28M8 14H28M8 20H28" stroke="currentColor" stroke-width="3.8" stroke-linecap="round"/>
+          <path d="M15 9L16 25M21 9L20 25M14 28H22" stroke="#14121f" stroke-width="1.6"/>
+          <path d="M15 8H21M15 14H21M15 20H21" stroke="#14121f" stroke-dasharray=".1 5.9" stroke-width="2.9" stroke-linecap="round"/>
+        </g>
+      </svg>Fretboard&nbsp;<span>Trainer</span></h1>
+      <button id="settings" class="icon" aria-label="Настройки и статистика" title="Настройки и статистика" data-icon="settings"></button>
+    </header>
+    <div class="home-stats">
+      <span data-icon="star" title="Звёзды кампании"><b id="homeStars"></b></span>
+      <span data-icon="flame" title="Серия верных ответов">Серия <b id="homeStreak"></b></span>
+    </div>
+    <button id="resume">
+      <svg class="guitar" viewBox="0 0 155 230" aria-hidden="true">
+        <defs>
+          <linearGradient id="headstock" x2="1" y2=".5">
+            <stop stop-color="#5b419d"/><stop offset="1" stop-color="#30245f"/>
+          </linearGradient>
+          <g id="peg">
+            <path d="M0 0h-20" stroke="#413272" stroke-width="6"/>
+            <rect x="-26" y="-8" width="10" height="16" rx="4" fill="#453475"/>
+            <circle r="6" fill="#a393e3"/><circle r="3.5" fill="#302152"/>
+          </g>
+        </defs>
+        <circle cx="138" cy="122" r="110" fill="#fff" opacity=".12"/>
+        <circle cx="138" cy="122" r="83" fill="#fff" opacity=".13"/>
+        <g transform="translate(93 116) rotate(22)">
+          <path d="M-22 0L-33-79Q-33-86-24-88L0-94 24-88Q33-86 33-79L22 0 27 160H-27Z" fill="#8771d0" transform="translate(4 3)"/>
+          <path d="M-22 0L-33-79Q-33-86-24-88L0-94 24-88Q33-86 33-79L22 0Z" fill="url(#headstock)"/>
+          <use href="#peg" x="-20" y="-69"/><use href="#peg" x="-17" y="-45"/><use href="#peg" x="-14" y="-21"/>
+          <g transform="scale(-1 1)"><use href="#peg" x="-20" y="-69"/><use href="#peg" x="-17" y="-45"/><use href="#peg" x="-14" y="-21"/></g>
+          <path d="M-22 0H22L27 160H-27Z" fill="#34285d"/>
+          <path d="M-23 34H23M-24 66H24M-25 96H25M-26 124H26" stroke="#9588be" stroke-width="3"/>
+          <path d="M-23 0H23" stroke="#fff1d5" stroke-width="6"/>
+          <circle cy="81" r="4" fill="#eee4ff"/>
+          <g stroke="#f5eeff" fill="none" opacity=".84">
+            <path d="M-14-21L-17 0-21 160M-17-45L-10 0-12 160M-20-69L-3 0-4 160" stroke-width="1.6"/>
+            <path d="M14-21L17 0 21 160M17-45L10 0 12 160M20-69L3 0 4 160"/>
+          </g>
+        </g>
+      </svg>
+      <span id="resumeLevel"></span>
+      <strong id="resumeTitle"></strong>
+      <span class="resume-action">Продолжить обучение <i data-icon="next"></i></span>
+    </button>
+    <h2>Режимы</h2>
+    <nav id="destinations" aria-label="Главное меню">
+      <button id="pathTab"><i data-icon="route"></i>Кампания<small><span id="homeLevels"></span><span class="completion"><span id="homeBar"></span></span></small></button>
+      <button id="freeTab"><i data-icon="layers"></i>Свободная тренировка<small>Выбери режим, лады и струны</small></button>
+      <button id="quickSprint"><i data-icon="timer"></i>Спринт 60 сек<small>Угадай ноты<br>Рекорд · <b id="homeBest"></b></small></button>
+      <button id="reference"><i data-icon="book"></i>Справочник и карта ошибок<small>Песочница и точность по ладам</small></button>
+    </nav>
+    </section>
+    <section id="workspace" hidden>
+    <header class="game-header">
+      <button id="menu" data-icon="back">Меню</button>
+      <h2 id="modeTitle"></h2>
+      <label id="modePicker" hidden>
+        <select id="modes" aria-label="Режим тренировки">
+          <option value="guess">Угадай</option>
+          <option value="build">Собери</option>
+          <option value="identify">Ступень / Нота</option>
+        </select><i data-icon="down"></i>
+      </label>
+      <button id="sound" class="icon"></button>
+      <button id="zoneButton" class="icon" aria-label="Зона грифа / Фильтр" title="Зона грифа / Фильтр" aria-haspopup="dialog" data-icon="filter"></button>
+    </header>
+    <section id="campaignMap" hidden aria-label="Карта уровней">
+      <div id="pathSummary"></div>
+      <div id="chapters"></div>
+      <button id="resetCampaign" data-icon="reset">Сбросить прогресс кампании</button>
+    </section>
+    <div id="levelBar" hidden>
+      <button id="backToMap" data-icon="back">К карте</button>
+      <b id="levelNumber"></b><span id="lives" role="status"></span>
+      <div id="levelTask"></div>
+    </div>
+    <button id="bookHeat" class="secondary" data-icon="heat" hidden>Карта ошибок</button>
+    <div id="toolbar">
+      <label class="select topic"><i data-icon="layers"></i><select id="topic" aria-label="Тема"></select><i data-icon="down"></i></label>
+      <div id="stats">
+        <span title="Серия верных ответов" aria-label="Серия"><i data-icon="flame"></i><b id="streak">0</b></span>
+        <span title="Очки за сессию" aria-label="Очки"><i data-icon="bolt"></i><b id="points">0</b></span>
+      </div>
+      <button id="restore" data-icon="reset" hidden>Вернуть</button>
+    </div>
+    <button id="zoneSummary" hidden></button>
+    <div id="speedBar" hidden>
+      <button id="sprintStart" data-icon="timer">Спринт 60 сек</button>
+      <span id="personalBest"></span>
+      <div id="speedLive" hidden>
+        <b id="clock" role="timer"></b><b id="hits"></b>
+        <button id="sprintStop">Выйти</button>
+      </div>
+    </div>
+    <div id="progress"><div id="steps"></div><span id="counter"></span></div>
+    <section id="empty" hidden>
+      <h2>Нет подходящих карточек</h2>
+      <p class="small">Расширьте диапазон ладов или измените фильтр для этой категории.</p>
+      <button class="primary" id="emptyReset">Сбросить фильтр</button>
+    </section>
+    <section id="filters" hidden></section>
+    <section id="exercise">
+      <div class="question">
+        <h2 id="title"></h2>
+        <div id="detail"></div>
+        <div id="tools">
+          <button id="play" data-icon="wave">Слушать</button>
+          <button id="hint" data-icon="bulb">Подсказка</button>
+          <button id="clear" data-icon="erase">Очистить</button>
+        </div>
+        <div id="tip" role="status" hidden></div>
+      </div>
+      <section id="board" aria-label="Гриф гитары">
+        <div id="strings"></div>
+        <div id="track" tabindex="0" aria-label="Лады от 0 до 21, прокрутка грифа">
+          <svg id="neck" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="Гриф"></svg>
+        </div>
+      </section>
+      <div id="panHint" hidden>Прокрутите гриф, чтобы увидеть остальные лады</div>
+      <div class="view-controls">
+        <div id="labels" aria-label="Подписи точек">
+          <button data-label="none" title="Скрыть названия">Без подписей</button>
+          <button data-label="degree">Ступени</button>
+          <button data-label="note">Ноты</button>
+        </div>
+        <div id="questionTypes" role="group" aria-label="Тип вопроса" hidden>
+          <button data-type="degree">Ступени</button>
+          <button data-type="note">Ноты</button>
+          <button data-type="mix">Микс</button>
+        </div>
+        <button id="rotate" class="icon" data-icon="rotate"></button>
+      </div>
+      <div id="response" aria-live="polite"></div>
+      <div id="answers"></div>
+      <div id="legend" hidden></div>
+    </section>
+    <section id="result" hidden></section>
+    </section>
+    <footer id="version"></footer>
+  </main>
+  <dialog id="zone" aria-labelledby="zoneTitle">
+    <div class="panel-heading"><h2 id="zoneTitle">Зона грифа</h2><button class="icon" id="zoneClose" aria-label="Закрыть" data-icon="close"></button></div>
+    <div class="zone-caption">Диапазон для всех категорий</div>
+    <div id="presets">
+      <button data-range="0,4">0–4 · Открытая</button>
+      <button data-range="0,12">0–12 лад</button>
+      <button data-range="12,21">12–21 лад</button>
+      <button data-range="0,21">Весь гриф · 0–21</button>
+    </div>
+    <div class="bounds">
+      <label class="field">От лада<select id="zoneLo"></select></label>
+      <label class="field">До лада<select id="zoneHi"></select></label>
+    </div>
+    <h3 id="zoneTopic"></h3>
+    <div id="zoneFields"></div>
+    <p id="zoneNotice" class="small" hidden></p>
+    <p id="zoneCount" role="status"></p>
+    <div class="zone-actions">
+      <button class="secondary" id="zoneReset">Сбросить фильтр</button>
+      <button class="primary" id="zoneApply">Применить</button>
+    </div>
+  </dialog>
+  <dialog id="panel" aria-labelledby="panelTitle">
+    <div class="panel-heading"><h2 id="panelTitle">Настройки</h2><button id="close" class="icon" aria-label="Закрыть" data-icon="close"></button></div>
+    <label class="root-option"><input type="checkbox" id="soundOption">Звук</label>
+    <label class="field">Порядок струн<select id="stringOrder">
+      <option value="tab">Табулатура · 1-я сверху</option>
+      <option value="view">Взгляд на гриф · 6-я сверху</option></select></label>
+    <label class="field">Альтерации в «Нотах на грифе»<select id="accidentals">
+      <option value="sharp">Диезы #</option><option value="flat">Бемоли b</option>
+      <option value="mix">Микс #/b</option></select></label>
+    <label class="field">Интервалы<select id="intervalFamily">
+      <option value="all">Все интервалы</option><option value="basic">Базовые</option>
+      <option value="melodic">Мелодические</option></select></label>
+    <label class="field">Расположение<select id="distance">
+      <option value="-1">Любые струны</option><option value="0">Одна струна</option>
+      <option value="1">Соседние струны</option><option value="2">Через струну</option></select></label>
+    <label class="root-option"><input type="checkbox" id="highlightRoot">Подсвечивать тонику в «Ступень / Нота»</label>
+    <p class="small">Каждый режим запоминает прогресс. Смена темы начинает новую сессию только в текущем режиме. Фильтры перезапускают активную тренировку интервалов.</p>
+    <h3>Статистика за всё время</h3>
+    <div id="history"></div>
+    <button class="secondary" id="showHeat" data-icon="heat">Тепловая карта ошибок</button>
+    <p class="small">Верный ответ приносит 10 очков, с подсказкой — 5. Сложные карточки появятся снова в следующих сессиях.</p>
+    <button class="primary" id="restart">Начать заново</button>
+  </dialog>
+  <dialog id="heat" aria-labelledby="heatTitle">
+    <div class="panel-heading"><h2 id="heatTitle">Тепловая карта ошибок</h2><button class="icon" id="heatClose" aria-label="Закрыть карту" data-icon="close"></button></div>
+    <p class="small">Нажмите на струну и лад, чтобы увидеть точность. Серые ячейки ещё не проверялись.</p>
+    <div id="heatScale"><span>0%</span><i></i><span>100%</span></div>
+    <div id="heatGrid" role="group" aria-label="Точность по струнам и ладам"></div>
+    <p id="heatInfo" aria-live="polite"></p>
+    <button class="secondary" id="heatReset">Сбросить статистику</button>
+    <div id="heatConfirm" hidden>
+      <p class="small">Очистить только карту ошибок? Рекорды и общий счёт сохранятся.</p>
+      <button id="heatCancel">Отмена</button><button id="heatErase">Очистить карту</button>
+    </div>
+  </dialog>
+</body>
+</html>
