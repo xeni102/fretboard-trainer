@@ -99,9 +99,46 @@ select{min-height:48px;padding:0 10px;max-width:100%;text-overflow:ellipsis}
 h2{font-size:21px;font-weight:700;letter-spacing:-.65px;line-height:1.2}
 #detail,#tip,#response p,.small,#legend{font-size:14px;line-height:1.45;color:var(--muted);margin-top:7px}
 #detail:empty,#response:empty,#answers:empty{display:none}
+#detail,#title{text-wrap:balance}
+#title mark{padding:1px 5px;border-radius:6px;background:var(--accent);color:#1c1436}
+#title:has(mark){font-size:clamp(16px,5.2cqi,20px);line-height:1.6}
 #tools{justify-content:center;gap:20px;margin-top:10px}
 #tools button,#restore{color:#dedeea;font-size:14px}
 #tools button{position:relative}
+#tools:has(#peek:not([hidden])){gap:6px;justify-content:space-evenly}
+#tools:has(#peek:not([hidden])) button:before{display:none}
+#tools:has(#peek:not([hidden])) button{gap:4px}
+#tools:has(#peek:not([hidden])) svg{width:17px}
+#tools #peek{
+  color:var(--accent);background:var(--tint);padding:0 10px;min-height:40px;
+  touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none
+}
+#tools #peek:active{transform:none}
+#peekOverlay{
+  position:fixed;inset:0;z-index:20;display:grid;place-items:center;
+  background:#080910dc;pointer-events:none;user-select:none;-webkit-user-select:none
+}
+#peekSheet{
+  width:min(96vw,396px);border:1px solid #4a445f;border-radius:20px;padding:14px 10px;
+  text-align:center;background:var(--bg);box-shadow:0 14px 60px #0009
+}
+#peekHeading{font-size:18px}
+#peekGuide,#peekSheet p{font-size:13px;color:var(--muted);margin-top:8px}
+#peekGuide b:first-child{color:var(--red)}
+#peekGuide b:last-child{color:var(--accent)}
+#peekGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:12px}
+.diagram{border-radius:10px;padding:7px 2px;background:var(--panel);font-size:13px}
+.diagram svg{width:100%;height:min(9dvh,62px);margin:3px auto}
+.diagram span{color:var(--accent);font-variant-numeric:tabular-nums}
+@media(max-height:540px){
+  #peekGrid{grid-template-columns:repeat(4,minmax(0,1fr));margin-top:5px}
+  .diagram{font-size:11px;padding:3px 0}
+  #peekSheet{width:min(98vw,520px);padding:6px}
+  #peekSheet p{display:none}
+}
+@container(max-width:355px){
+  #tools:has(#peek:not([hidden])) svg{display:none}
+}
 #tools button+button:before{content:"";position:absolute;left:-11px;height:14px;width:1px;background:var(--line)}
 #tools button[aria-pressed=true],#tools button.playing{color:var(--accent)}
 #tip{margin:0 0 14px;background:var(--tint);color:#dacfff;border-radius:12px;padding:10px}

@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = '1.6.2';
+const APP_VERSION = '1.7.1';
 const $ = id => document.getElementById(id);
 const $$ = selector => Array.from(document.querySelectorAll(selector));
 const mod = n => ((n % 12) + 12) % 12;
@@ -22,7 +22,8 @@ const DIATONIC_OFFSET = [0,1,1,2,2,3,4,4,5,5,6,6,7];
 const DEG = ['R','b2','2','b3','3','4','b5','5','#5/b6','6','b7','7','8'];
 const INTERVALS = ['Прима','Малая секунда','Большая секунда','Малая терция','Большая терция',
   'Кварта','Тритон','Квинта','Малая секста','Большая секста','Малая септима','Большая септима','Октава'];
-const TOPICS = {notes:'Ноты на грифе',interval:'Интервалы',basic:'Базовые аккорды',triad:'Трезвучия',caged:'CAGED',shell:'Shell-аккорды',scale:'Гаммы и боксы',tones:'Аккорд внутри бокса'};
+const TOPICS = {notes:'Ноты на грифе',interval:'Интервалы',basic:'Базовые аккорды',triad:'Трезвучия',caged:'CAGED',shell:'Shell-аккорды',scale:'Гаммы и боксы',tones:'Аккорд внутри бокса',
+  drop2:'Септаккорды Drop 2',extension:'Надстройки',spread:'Широкие трезвучия',diatonic:'Диатоника',voice:'Голосоведение'};
 const PITCH_NAMES={
   sharp:'C C# D D# E F F# G G# A A# B'.split(' '),
   flat:'C Db D Eb E F Gb G Ab A Bb B'.split(' ')
@@ -31,9 +32,15 @@ let spelling='sharp';
 function noteNames(){
   return PITCH_NAMES[spelling];
 }
-const INVS = ['Основной вид','1-е обращение','2-е обращение'];
+const INVS = ['Основной вид','1-е обращение','2-е обращение','3-е обращение'];
 const TRIADS = {'Мажор':[0,4,7],'Минор':[0,3,7],'Уменьшённое':[0,3,6]};
 const SHELLS = {Maj7:[0,4,11],Min7:[0,3,10],Dom7:[0,4,10]};
+const SEVENTHS = {Maj7:[0,4,7,11],m7:[0,3,7,10],'7':[0,4,7,10],m7b5:[0,3,6,10]};
+const NINTHS = {add9:[0,4,7,14],'m(add9)':[0,3,7,14],maj9:[0,4,11,14],m9:[0,3,10,14]};
+const EXTENSIONS = {sus2:[0,2,7],sus4:[0,5,7],...NINTHS};
+const ROMAN = ['Imaj7','ii7','iii7','IVmaj7','V7','vi7','viim7b5'];
+const MAJOR_QUALITIES = ['Maj7','m7','m7','Maj7','7','m7','m7b5'];
+const DROP_GROUPS = ['1–2–3–4','2–3–4–5'], SPREAD_GROUPS = ['5–4–2','4–3–1'];
 const SCALES = {
   'Мин. пентатоника':[0,3,5,7,10], 'Маж. пентатоника':[0,2,4,7,9],
   'Натуральный мажор':[0,2,4,5,7,9,11], 'Натуральный минор':[0,2,3,5,7,8,10]
@@ -163,6 +170,74 @@ function makeOverlays(){
 }
 makeOverlays();
 
+function makeHarmony(){
+  // Indices in a cyclic stack of thirds, counted from the desired bass.
+  // Drop 2 lowers the penultimate voice of the close chord by an octave.
+  function inversions(topic,types,groups,order){
+    for(const [kind,steps] of Object.entries(types)){
+      const n=steps.length;
+      for(const stringsLabel of groups){
+        const strings=stringsLabel.split('–').map(s=>6-Number(s)).sort((a,b)=>a-b);
+        for(let inv=0;inv<n;inv++)for(let f=0;f<=LAST;f++){
+          const base=OPEN[strings[0]]+f-steps[inv];
+          const points=order.map((offset,i)=>{
+            const j=inv+offset,s=strings[i];
+            return point(s,base+steps[j%n]+12*Math.floor(j/n)-OPEN[s]);
+          });
+          const frets=points.map(p=>p.f);
+          if(Math.max(...frets)-Math.min(...frets)<=4)
+            add(topic,kind,INVS[inv],points,mod(base),{inv,stringsLabel});
+        }
+      }
+    }
+  }
+  inversions('drop2',SEVENTHS,DROP_GROUPS,[0,2,3,5]);
+  inversions('spread',{'Мажор':TRIADS.Мажор,'Минор':TRIADS.Минор},SPREAD_GROUPS,[0,2,4]);
+  for(const [kind,steps] of Object.entries(EXTENSIONS)){
+    for(let s=0;s<=2;s++)for(let f=0;f<=LAST;f++){
+      const base=OPEN[s]+f;
+      const points=steps.map((d,i)=>point(s+i,base+d-OPEN[s+i]));
+      add('extension',kind,'От '+(6-s)+'-й струны',points,mod(base));
+    }
+  }
+  const major=SCALES['Натуральный мажор'];
+  for(const shape of library.drop2)major.forEach((offset,index)=>{
+    if(shape.kind!==MAJOR_QUALITIES[index])return;
+    const scaleRoot=mod(shape.root-offset);
+    const rootName=spell({root:scaleRoot},offset);
+    library.diatonic.push({...shape,topic:'diatonic',id:ROMAN[index]+':'+shape.id,
+      scaleRoot,rootName,index,name:rootName+shape.kind});
+  });
+}
+const positionAt=center=>{
+  const lo=Math.min(LAST-6,Math.max(0,center-3));
+  return {lo,hi:lo+6};
+};
+const around=c=>positionAt(Math.round((c.lo+c.hi)/2));
+const inside=(c,z)=>c.lo>=z.lo&&c.hi<=z.hi;
+const movement=(a,b)=>a.points.reduce((sum,p,i)=>sum+Math.abs(p.f-b.points[i].f),0);
+function closestChord(source,index,zone){
+  const options=library.diatonic.filter(c=>c.scaleRoot===source.scaleRoot&&c.index===index&&
+    c.stringsLabel===source.stringsLabel&&inside(c,zone));
+  const nearest=options.sort((a,b)=>movement(source,a)-movement(source,b))[0];
+  if(nearest?.points.every((p,i)=>Math.abs(p.f-source.points[i].f)<=3))return nearest;
+}
+function transition(source,target,zone){
+  return {...target,topic:'voice',id:source.id+'>'+target.id,source,zone,
+    change:ROMAN[source.index]+' → '+ROMAN[target.index]};
+}
+function makeVoiceLeading(){
+  for(const source of library.diatonic){
+    const zone=around(source);
+    for(const index of [[5,3],[4],[5],[4],[0,5],[1],[0]][source.index]){
+      const target=closestChord(source,index,zone);
+      if(target)library.voice.push(transition(source,target,zone));
+    }
+  }
+}
+makeHarmony();
+makeVoiceLeading();
+
 function notePool(z,groupByPitch=build()||book()){
   const cells=[];
   for(let s=0;s<6;s++)for(let f=z.lo;f<=z.hi;f++){
@@ -181,6 +256,7 @@ function degree(c,p){
   return mod(p.m-c.root);
 }
 function degreeLabel(c,d){
+  if(c.topic==='extension'&&NINTHS[c.kind]&&d===2)return '9';
   return d===8&&c.topic==='scale'?'b6':DEG[d];
 }
 function color(d){
@@ -197,16 +273,21 @@ function note(c,p) {
 function spell(c,d){
   // Derive the letter from the interval so a minor third above D is F,
   // and a major third above F# is A# even though the pitch class equals Bb.
-  const start=LETTERS.indexOf(NOTES[c.root][0]);
+  const start=LETTERS.indexOf((c.rootName??NOTES[c.root])[0]);
   const letter=LETTERS[(start+DIATONIC_OFFSET[d])%7];
   const delta=mod(c.root+d-NOTES.indexOf(letter)+6)-6;
   return letter+(delta<0?'b':'#').repeat(Math.abs(delta));
 }
 const frets=c=>c.lo===c.hi?`лад ${c.lo}`:`лады ${c.lo}–${c.hi}`;
-const group=c=>c.points.map(p=>6-p.s).reverse().join('–');
+const group=c=>c.stringsLabel??c.points.map(p=>6-p.s).reverse().join('–');
 function description(c){
   const root=NOTES[c.root];
   switch(c.topic){
+    case 'drop2':return root+c.kind+' · Drop 2 · '+c.variant;
+    case 'spread':return root+(c.kind==='Минор'?'m':'')+' · '+c.variant;
+    case 'extension':return (c.source?c.source.name+' → ':'')+root+c.kind;
+    case 'diatonic':return ROMAN[c.index]+' в '+NOTES[c.scaleRoot]+' мажоре';
+    case 'voice':return c.source.name+' → '+c.name;
     case 'notes':return noteNames()[c.root];
     case 'tones':return `${c.name} · ${description(c.box)}`;
     case 'interval':return `${c.kind} от ${root}`;
@@ -217,8 +298,20 @@ function description(c){
     case 'scale':return `${root} · ${c.kind} · ${c.variant}`;
   }
 }
+function focusZone(c){
+  const zone=c.zone??(c.topic==='diatonic'?around(c):null);
+  if(!zone||run||book())return zone;
+  const z=zoneFor();
+  return {lo:Math.max(zone.lo,z.lo),hi:Math.min(zone.hi,z.hi)};
+}
 function locationText(c){
+  const position=frets(focusZone(c)??c);
   switch(c.topic){
+    case 'voice':return 'Минимальный сдвиг · струны '+group(c)+' · '+position;
+    case 'diatonic':return 'Drop 2 · '+c.variant+' · струны '+group(c)+' · '+position;
+    case 'drop2':
+    case 'spread':return 'Струны '+group(c)+' · '+position;
+    case 'extension':return c.variant+' · '+position+(c.source?' · Замени терцию':'');
     case 'notes':return `${frets(c)} · ${zoneFor().strings?'струны '+zoneFor().strings.join(', '):'все струны'}`;
     case 'tones':return description(c.box);
     case 'interval':return `Найдите звук на ${6-c.points[1].s}-й струне`;
@@ -229,9 +322,11 @@ function locationText(c){
   }
 }
 function hintText(c){
+  if(c.topic==='voice')return 'Оставь общие звуки на месте. Минимальная сумма сдвигов по струнам — '+movement(c.source,c)+'.';
   if(c.topic==='notes')return 'Открытые струны от 6-й до 1-й — E, A, D, G, B, E. Каждый лад повышает ноту на полтона.';
   if(c.topic==='interval')return `Расстояние в полутонах — ${c.d}. Отсчёт от ${NOTES[c.root]}.`;
   const formula=[...new Set(c.points.map(p=>degree(c,p)))].sort((a,b)=>a-b);
+  if(c.topic==='extension')return 'Ступени '+EXTENSIONS[c.kind].map(d=>d===14?'9':DEG[d]).join(' · ')+'.';
   return `Ступени ${formula.map(d=>DEG[d]).join(' · ')}. Нижний звук — ${DEG[degree(c,c.points[0])]}. Диапазон — ${frets(c)}.`;
 }
 
@@ -292,7 +387,9 @@ function togglePoint(list,p){
 const STRING_GROUPS=['1–2–3','2–3–4','3–4–5','4–5–6'];
 const CHAPTERS=[
   'Открытая позиция · 0–4 лады','Геометрия интервалов','Весь гриф и баррэ',
-  'Трезвучия и обращения','Система CAGED и пентатоника','Shell Chords и импровизация'
+  'Трезвучия и обращения','Система CAGED и пентатоника','Shell Chords и импровизация',
+  'Полные септаккорды и Drop 2','Конструктор красок · Sus и Add9',
+  'Широкие трезвучия для арпеджио','Диатоника и голосоведение'
 ];
 const lesson=(chapter,title,detail,tasks,exam=false)=>({chapter,title,detail,tasks,exam,size:exam?15:10});
 const task=(topic,mode,lo,hi,accept=()=>true)=>({topic,mode,lo,hi,accept});
@@ -307,6 +404,11 @@ const triadTasks=groups=>groups.flatMap(g=>range(3).map(inv=>
 const formTask=form=>task('caged','guess',0,LAST,c=>c.variant==='Форма '+form);
 const pentTask=(pos,mode='build')=>task('scale',mode,0,LAST,c=>c.kind==='Мин. пентатоника'&&c.pos===pos);
 const toneTask=task('tones','build',0,LAST,c=>c.formula.every(d=>c.points.some(p=>degree(c,p)===d)));
+const harmonyTask=(topic,accept)=>task(topic,'build',0,LAST,accept);
+const qualityTasks=(topic,types,accept=()=>true)=>Object.keys(types).map(kind=>
+  harmonyTask(topic,c=>c.kind===kind&&accept(c)));
+const spreadTasks=strings=>[0,1,2].flatMap(inv=>['Мажор','Минор'].map(kind=>
+  harmonyTask('spread',c=>group(c)===strings&&c.inv===inv&&c.kind===kind)));
 const CAMPAIGN_LEVELS=[
   lesson(1,'Басовые струны','Ноты 6-й и 5-й струн · лады 0–5',stringTasks(0,5,bass)),
   lesson(1,'Первые четыре струны','Струны с 1-й по 4-ю · лады 0–4',stringTasks(0,4,treble)),
@@ -345,15 +447,63 @@ const CAMPAIGN_LEVELS=[
   lesson(6,'Shell Chords','Maj7, Min7 и Dom7 от 6-й и 5-й струн',
     bass.flatMap(s=>Object.keys(SHELLS).map(kind=>task('shell','build',0,LAST,c=>6-c.points[0].s===s&&c.kind===kind)))),
   lesson(6,'Опорные ноты','Найди звуки аккорда внутри бокса гаммы',[toneTask]),
-  lesson(6,'Финальный экзамен','Все темы · лады 0–21',[
+  lesson(6,'Проверка основ','Главы 1–6 · лады 0–21',[
     notesTask(0,11),notesTask(12,21),task('interval','guess',0,LAST),task('basic','build',0,LAST),
     task('triad','build',0,LAST),task('caged','guess',0,LAST),task('shell','build',0,LAST),
     task('scale','identify',0,LAST),toneTask
-  ],true)
+  ],true),
+
+  lesson(7,'7.1 · Основной вид','Maj7, m7, 7 и m7b5 на струнах 1–2–3–4',
+    qualityTasks('drop2',SEVENTHS,c=>c.inv===0&&group(c)===DROP_GROUPS[0])),
+  lesson(7,'7.2 · Обращения Drop 2','Все обращения на двух группах струн',
+    DROP_GROUPS.flatMap(g=>range(4).map(inv=>harmonyTask('drop2',c=>group(c)===g&&c.inv===inv)))),
+  lesson(7,'7.3 · Drop 2 в позиции','Четыре типа септаккордов в пределах ±3 ладов',
+    qualityTasks('drop2',SEVENTHS),true),
+
+  lesson(8,'8.1 · Замена терции','Из мажора и минора в sus2 и sus4',
+    ['sus2','sus4'].flatMap(kind=>[3,4].map(third=>({...harmonyTask('extension',c=>c.kind===kind),third})))),
+  lesson(8,'8.2 · Нона','add9, m(add9), maj9 и m9 от трёх басовых струн',
+    qualityTasks('extension',NINTHS)),
+  lesson(8,'8.3 · Краски в позиции','Sus и аккорды с ноной в одной позиции',
+    qualityTasks('extension',EXTENSIONS),true),
+
+  lesson(9,'9.1 · От 5-й струны','Мажор и минор на струнах 5–4–2 во всех обращениях',spreadTasks(SPREAD_GROUPS[0])),
+  lesson(9,'9.2 · От 4-й струны','Мажор и минор на струнах 4–3–1 во всех обращениях',spreadTasks(SPREAD_GROUPS[1])),
+  lesson(9,'9.3 · Смена трезвучий','Обе группы струн в одной позиции',SPREAD_GROUPS.flatMap(spreadTasks),true),
+
+  lesson(10,'10.1 · Аккорды тональности','Септаккорды семи ступеней мажора',
+    range(7).map(i=>harmonyTask('diatonic',c=>c.index===i))),
+  lesson(10,'10.2 · Голосоведение','Смени аккорд с минимальным сдвигом по струнам',[harmonyTask('voice')]),
+  lesson(10,'10.3 · Гранд-финал','По 3–4 аккорда в одной позиции · весь гриф',[harmonyTask('voice')],true)
 ];
+function finaleDeck(){
+  const cards=[];
+  const progressions=shuffled([[1,4,0],[5,1,4,0],[0,5,1,4],[2,5,1,4]]);
+  progressions.forEach((steps,i)=>{
+    const zone=positionAt(3+5*i);
+    const starts=shuffled(library.diatonic.filter(c=>c.index===steps[0]&&inside(c,zone)));
+    for(const first of starts){
+      const chain=[first];
+      for(const index of steps.slice(1)){
+        const next=closestChord(chain.at(-1),index,zone);
+        if(!next)break;
+        chain.push(next);
+      }
+      if(chain.length!==steps.length)continue;
+      chain.forEach((c,j)=>cards.push({
+        ...(j?transition(chain[j-1],c,zone):c),zone,task:task(j?'voice':c.topic,'build',zone.lo,zone.hi),
+        sequence:chain.map(q=>q.name),step:j
+      }));
+      break;
+    }
+  });
+  return cards;
+}
 function campaignDeck(level){
+  if(level.chapter===10&&level.exam)return finaleDeck();
+  const zone=level.exam&&level.chapter>=7?positionAt(3+pick(range(LAST-5))):null;
   // Draw once from every task before repeating any task.
-  const pools=level.tasks.map(t=>({t,pool:t.topic==='notes'?notePool(t,false):
+  const pools=level.tasks.map(t=>zone?{...t,...zone}:t).map(t=>({t,pool:t.topic==='notes'?notePool(t,false):
     library[t.topic].filter(c=>matchesZone(c,t)&&t.accept(c))}));
   const cards=[];
   while(cards.length<level.size){
@@ -364,7 +514,14 @@ function campaignDeck(level){
       const fresh=pool.filter(c=>!cards.some(q=>q.id===c.id));
       const c=pick(fresh.length?fresh:pool);
       const targetDegree=t.mode==='identify'&&c.kind==='Мин. пентатоника'?degrees.pop():undefined;
-      cards.push({...c,task:t,targetDegree});
+      const entry={...c,task:t,targetDegree};
+      if(zone)entry.zone=zone;
+      if(t.third){
+        const [root,,fifth]=c.points;
+        const s=root.s+1;
+        entry.source={name:NOTES[c.root]+(t.third===3?'m':''),points:[root,point(s,root.m+t.third-OPEN[s]),fifth]};
+      }
+      cards.push(entry);
       if(cards.length===level.size)break;
     }
   }
@@ -552,7 +709,7 @@ function finishLevel(){
   const last=index===CAMPAIGN_LEVELS.length-1;
   const title=stars?(last?'Путь пройден!':'Уровень пройден!'):
     outOfLives()?'Экзамен не пройден':'Уровень не пройден (нужно 100%)';
-  const detail=stars?(last?'Все шесть глав завершены.':'Доступен уровень '+(index+2)+' · '+CAMPAIGN_LEVELS[index+1].title):
+  const detail=stars?(last?'Все десять глав завершены.':'Доступен уровень '+(index+2)+' · '+CAMPAIGN_LEVELS[index+1].title):
     outOfLives()?'Жизни закончились. Для зачёта нужно 100% верных ответов.':'Пройди все карточки без ошибок.';
   $('levelTask').textContent='';
   $('exercise').hidden=true;
@@ -652,7 +809,8 @@ function draw(center=true){
   const v=prefs.vertical,board=$('board'),track=$('track'),neck=$('neck');
   board.classList.toggle('vertical',v);
   const inZone=card.topic==='notes'&&(build()||book());
-  const count=inZone?card.hi-card.lo+1:card.topic==='notes'?5:card.hi-card.lo+1+Number(card.lo>0)+Number(card.hi<LAST);
+  const zone=focusZone(card);
+  const count=zone?zone.hi-zone.lo+1:inZone?card.hi-card.lo+1:card.topic==='notes'?5:card.hi-card.lo+1+Number(card.lo>0)+Number(card.hi<LAST);
   const across=v?board.clientWidth-rail:Math.max(240,Math.min(264,board.clientWidth*.67));
   const length=v?(sprint?300:Math.min(440,Math.max(250,count*60))):board.clientWidth-rail;
   const minStep=44;
@@ -683,11 +841,16 @@ function draw(center=true){
       <rect y="${y(s)-h/2}" width="${total}" height="${h}" fill="url(#steel)"/>`;
     if(s<3)svg+=`<path d="M0 ${y(s)}h${total}" stroke="#39291d" stroke-width="${h}" stroke-dasharray=".45 1.65" opacity=".42"/>`;
   }
+  if(build()&&!checked&&card.topic==='interval'){
+    svg+=`<path class="target-string" d="M0 ${y(card.points[1].s)}h${total}" stroke="var(--accent)" stroke-width="2.5" opacity=".88" pointer-events="none"/>`;
+  }
   svg+='<g id="dots" pointer-events="none"></g>';
   if((build()&&!checked)||book()||inZone){
     for(let f=0;f<=LAST;f++)for(let s=0;s<6;s++){
       if(card.topic==='tones'&&!contains(card.box.points,point(s,f)))continue;
-      if((run&&(f<card.task.lo||f>card.task.hi||card.topic==='triad'&&!card.points.some(p=>p.s===s)))||
+      if((build()&&zone&&(f<zone.lo||f>zone.hi))||
+        (build()&&card.stringsLabel&&!card.points.some(p=>p.s===s))||
+        (run&&(f<card.task.lo||f>card.task.hi||card.topic==='triad'&&!card.points.some(p=>p.s===s)))||
         (inZone&&(f<card.lo||f>card.hi||zoneFor().strings&&!zoneFor().strings.includes(6-s)))){
         svg+=`<rect x="${f*step}" y="${y(s)-spacing/2}" width="${step}" height="${spacing}" fill="#09091099"/>`;
         continue;
@@ -699,7 +862,7 @@ function draw(center=true){
   $('strings').innerHTML=(v!==reversed?OPEN:[...OPEN].reverse()).map(n=>`<span>${NOTES[mod(n)]}</span>`).join('');
   paint();
   if(center){
-    const offset=Math.max(0,(card.lo-(inZone?0:card.topic==='notes'?2:1))*step);
+    const offset=Math.max(0,(zone?.lo??(card.lo-(inZone?0:card.topic==='notes'?2:1)))*step);
     track.scrollLeft=v?0:offset;track.scrollTop=v?offset:0;
   }
   $('rotate').title=v?'Горизонтальный гриф':'Вертикальный гриф';
@@ -712,6 +875,15 @@ function paint(){
     :sprint||run&&!checked?'none':identify()?(checked?questionType:'none'):build()?buildLabel:prefs.label;
   const radius=Math.min(20,spacing*.46,step*.46);
   let svg='';
+  if(card.source&&!(book()&&bookEdited)){
+    for(const p of card.source.points){
+      if(contains(dots,p)){
+        svg+=`<circle class="shared-note" cx="${x(p.f)}" cy="${y(p.s)}" r="${radius+3}" fill="none" stroke="#f4efff" stroke-dasharray="4 3" stroke-width="2"/>`;
+        continue;
+      }
+      svg+=`<circle class="source-note" cx="${x(p.f)}" cy="${y(p.s)}" r="${radius*.88}" fill="#d7ceff" fill-opacity=".42" stroke="#f4efff" stroke-dasharray="4 3" stroke-width="2"/>`;
+    }
+  }
   if(card.topic==='tones'){
     for(const p of card.box.points){
       svg+=`<circle class="backdrop-note" cx="${x(p.f)}" cy="${y(p.s)}" r="${radius*.88}" fill="#b5bac8" fill-opacity=".49" stroke="#dddfea99"/>`;
@@ -745,7 +917,10 @@ function zoneFor(topic=prefs.topic){
   return {lo,hi,...topics[topic]};
 }
 function matchesZone(c,z){
-  if(c.lo<z.lo||c.hi>z.hi)return false;
+  if(!inside(c,z)||c.source&&!inside(c.source,z))return false;
+  if(z.quality&&c.kind!==z.quality)return false;
+  if(z.inversion&&c.variant!==z.inversion)return false;
+  if(z.keyName&&NOTES[c.scaleRoot]!==z.keyName)return false;
   // Intervals, CAGED, basic and shell shapes start on their bass root.
   if(z.anchor&&6-c.points[0].s!==Number(z.anchor))return false;
   if(z.groups&&!z.groups.includes(group(c)))return false;
@@ -776,10 +951,15 @@ function updateZoneBadge(){
   if(z.form)labels.push(z.form);
   if(z.scale)labels.push(z.scale);
   if(z.position)labels.push(z.position);
+  if(z.quality)labels.push(z.quality);
+  if(z.inversion)labels.push(z.inversion);
+  if(z.keyName)labels.push(z.keyName+' мажор');
   $('zoneSummary').hidden=!labels.length;
   $('zoneSummary').textContent=labels.join(' · ');
   $('zoneButton').classList.toggle('active',!!labels.length);
 }
+const groupsFor=topic=>topic==='triad'?STRING_GROUPS:topic==='spread'?SPREAD_GROUPS:
+  ['drop2','diatonic','voice'].includes(topic)?DROP_GROUPS:null;
 function zoneDraft(){
   const z={lo:+$('zoneLo').value,hi:+$('zoneHi').value};
   for(const el of $$('#zoneFields select'))if(el.value)z[el.name]=el.value;
@@ -787,9 +967,9 @@ function zoneDraft(){
     const strings=$$('#zoneFields input:checked').map(el=>Number(el.value));
     if(strings.length!==6)z.strings=strings;
   }
-  if(prefs.topic==='triad'){
+  if(groupsFor(prefs.topic)){
     const groups=$$('#zoneFields input:checked').map(el=>el.value);
-    if(groups.length!==STRING_GROUPS.length)z.groups=groups;
+    if(groups.length!==groupsFor(prefs.topic).length)z.groups=groups;
   }
   return z;
 }
@@ -833,13 +1013,16 @@ function openZone(){
     fields.innerHTML='<div class="zone-caption">Струны для тренировки</div><div class="groups">'+OPEN.map((n,s)=>
       `<label><input type="checkbox" value="${6-s}" ${!z.strings||z.strings.includes(6-s)?'checked':''}>${6-s}-я · ${NOTES[mod(n)]}</label>`).join('')+'</div>';
   }
-  if(['interval','basic','shell','caged'].includes(topic)){
+  if(['interval','basic','shell','caged','extension'].includes(topic)){
     select('anchor','Опорная струна тоники',[6,5,4].map(n=>[n,n+'-я струна']));
   }
-  if(topic==='triad'){
-    fields.innerHTML='<div class="zone-caption">Группы струн</div><div class="groups">'+STRING_GROUPS.map(g=>
+  if(groupsFor(topic)){
+    fields.innerHTML='<div class="zone-caption">Группы струн</div><div class="groups">'+groupsFor(topic).map(g=>
       `<label><input type="checkbox" value="${g}" ${!z.groups||z.groups.includes(g)?'checked':''}>${g}</label>`).join('')+'</div>';
   }
+  if(['drop2','extension','spread'].includes(topic))select('quality','Тип аккорда',[...new Set(library[topic].map(c=>c.kind))]);
+  if(['diatonic','voice'].includes(topic))select('keyName','Мажорная тональность',NOTES);
+  if(['drop2','spread','diatonic'].includes(topic))select('inversion','Обращение',INVS.slice(0,topic==='spread'?3:4));
   if(topic==='caged')select('form','Форма CAGED',Object.keys(FORMS).map(k=>'Форма '+k));
   if(topic==='scale'||topic==='tones'){
     select('scale','Гамма',Object.keys(SCALES));
@@ -1089,6 +1272,27 @@ function progress(){
 function chooseQuestion(c,previous){
   let title,options,correct=c.kind;
   switch(c.topic){
+    case 'diatonic':
+      title='Какая ступень в '+NOTES[c.scaleRoot]+' мажоре?';
+      correct=ROMAN[c.index];
+      options=ROMAN;
+      break;
+    case 'voice':
+      title='Куда переходит '+c.source.name+'?';
+      $('detail').textContent=NOTES[c.scaleRoot]+' мажор · пунктиром показан исходный аккорд';
+      correct=ROMAN[c.index];
+      options=ROMAN.filter((_,i)=>i!==c.source.index);
+      break;
+    case 'extension':
+    case 'drop2':
+      title='Какой это аккорд?';
+      options=Object.keys(c.topic==='drop2'?SEVENTHS:EXTENSIONS);
+      break;
+    case 'spread':
+      title='Какое это трезвучие?';
+      correct=c.kind+' · '+c.variant;
+      options=['Мажор','Минор'].flatMap(kind=>INVS.slice(0,3).map(inv=>kind+' · '+inv));
+      break;
     case 'notes':
       title='Какая это нота?';
       correct=noteNames()[c.root];
@@ -1170,6 +1374,7 @@ function identifyQuestion(state){
 let correctAnswer,feedback;
 function showCard(state){
   silence();
+  closePeek();
   if(run)prepareTask(deck[history.length]);
   if((run?deck[history.length].topic:prefs.topic)==='notes'){
     spelling=state?.feedback&&state.spelling?state.spelling:
@@ -1194,11 +1399,15 @@ function showCard(state){
     card=deck[history.length-Number(checked)];
     if(build()){
       buildLabel='none';
-      locked=['notes','tones'].includes(card.topic)?null:card.topic==='scale'?card.points[0]:card.points.find(p=>degree(card,p)===0);
+      locked=['notes','tones','diatonic','voice'].includes(card.topic)?null:card.topic==='scale'?card.points[0]:card.points.find(p=>degree(card,p)===0);
       selected=state?.selected??(locked?[locked]:[]);
       $('title').textContent=card.topic==='notes'?`Отметь все ноты ${description(card)} в выбранной зоне грифа`
         :card.topic==='tones'?`Выдели внутри этого бокса ноты аккорда ${card.name}`:description(card);
       $('detail').textContent=locationText(card);
+      if(card.sequence){
+        $('title').innerHTML=card.sequence.map((name,i)=>i===card.step?`<mark>${name}</mark>`:name).join(' → ');
+        $('detail').textContent='Аккорд '+(card.step+1)+' из '+card.sequence.length+' · '+locationText(card);
+      }
       $('answers').innerHTML='<button class="secondary" id="reveal">Показать ответ</button><button class="primary" id="check"></button>';
       updateCount();
     }else if(identify()&&card.topic!=='notes')correctAnswer=identifyQuestion(state);
@@ -1206,6 +1415,7 @@ function showCard(state){
     progress();
     if(checked)renderFeedback();
   }
+  $('peek').hidden=card.topic!=='interval'||book()||checked;
   draw();
   if(state?.offset!=null){
     $('track')[prefs.vertical?'scrollTop':'scrollLeft']=state.offset*geom.step;
@@ -1246,6 +1456,8 @@ function check(choice,reveal=false){
 }
 function renderFeedback(){
   const {choice,reveal,ok,gain}=feedback;
+  closePeek();
+  $('peek').hidden=true;
   $('hint').hidden=$('clear').hidden=$('tip').hidden=true;
   if(build()){
     $('answers').innerHTML='';
@@ -1258,6 +1470,8 @@ function renderFeedback(){
   const details=card.topic==='notes'?(build()?'Зелёные — найдены, жёлтые — пропущены, × — лишние':`${6-card.points[0].s}-я струна · лад ${card.lo}`)
     :identify()?`Нота ${note(card,target)} · Ступень ${degreeLabel(card,degree(card,target))}`
     :card.topic==='tones'?[...new Set(card.points.map(p=>note(card,p)))].join(' · ')
+    :card.topic==='diatonic'?card.name+' · '+fingering(card)
+    :card.topic==='voice'?'Сумма сдвигов — '+movement(card.source,card)+' · '+fingering(card)
     :card.topic==='basic'?fingering(card)
     :card.topic==='interval'?`${DEG[card.d]} · полутонов: ${card.d}`:card.points.map(p=>note(card,p)).join(' · ');
   $('response').innerHTML=`<span class="${ok?'good':'bad-text'}">${title}</span><p>${identify()&&card.topic!=='notes'?'':description(card)+' · '}${details}</p>`;
@@ -1376,14 +1590,20 @@ function loadBook(state){
     return;
   }
   const overlay=prefs.topic==='tones';
-  const tonic=overlay?'scaleRoot':'root';
-  filter(tonic,'Тоника',values(tonic).sort((a,b)=>a-b),i=>NOTES[i]);
+  const harmonic=['diatonic','voice'].includes(prefs.topic);
+  const tonic=overlay||harmonic?'scaleRoot':'root';
+  filter(tonic,harmonic?'Мажор':'Тоника',values(tonic).sort((a,b)=>a-b),i=>NOTES[i]);
   const kinds=values('kind');
   if(prefs.topic==='interval')kinds.sort((a,b)=>INTERVALS.indexOf(a)-INTERVALS.indexOf(b));
-  filter('kind','Тип',kinds,s=>s);
+  if(prefs.topic==='diatonic')filter('index','Ступень',values('index').sort(),i=>ROMAN[i]);
+  else if(prefs.topic==='voice')filter('change','Переход',values('change'),s=>s);
+  else filter('kind','Тип',kinds,s=>s);
   const variants=values('variant');
   if(prefs.topic==='interval')variants.sort((a,b)=>a.localeCompare(b,'ru'));
-  filter('variant',prefs.topic==='triad'?'Обращение':prefs.topic==='scale'||overlay?'Позиция':'Форма',variants,s=>s);
+  if(pool[0].stringsLabel){
+    filter('stringsLabel','Струны',values('stringsLabel'),s=>s);
+    filter('variant',prefs.topic==='voice'?'Обращение цели':'Обращение',values('variant').sort((a,b)=>INVS.indexOf(a)-INVS.indexOf(b)),s=>s);
+  }else filter('variant',prefs.topic==='triad'?'Обращение':prefs.topic==='scale'||overlay?'Позиция':'Форма',variants,s=>s);
   pool.sort((a,b)=>a.lo-b.lo);
   const position=overlay?'boxId':'id';
   filter(position,'На грифе',values(position),id=>{
@@ -1400,6 +1620,8 @@ function updateBook(){
   $('detail').textContent=bookPoints.length?bookPoints.map(p=>note(card,p)).join(' · '):'Нажимайте на струны, чтобы добавить ноты';
   if(card.topic==='basic'&&!bookEdited)$('detail').textContent=`${card.variant} · ${fingering(card)}`;
   if(card.topic==='notes'&&!bookEdited)$('detail').textContent=locationText(card);
+  if(!bookEdited&&card.topic==='diatonic')$('detail').textContent=card.name+' · '+$('detail').textContent;
+  if(!bookEdited&&card.topic==='voice')$('detail').textContent=card.change+' · сумма сдвигов — '+movement(card.source,card)+' · пунктиром показан исходный аккорд';
   if(card.topic==='tones'&&!bookEdited){
     $('title').textContent=card.name+' в боксе';
     $('detail').textContent=description(card.box)+' · '+[...new Set(card.points.map(p=>note(card,p)))].join(' ');
@@ -1410,6 +1632,58 @@ function updateBook(){
 $('legend').innerHTML=['Тоника','Терция','Септима','Остальные'].map((s,i)=>`<span style="--dot:var(--${['red','blue','violet','green'][i]})">${s}</span>`).join('');
 // Native touch scrolling on phones, click and drag for a mouse.
 let drag=null, dragged=false;
+
+const shortIntervals=['Прима','М. секунда','Б. секунда','М. терция','Б. терция','Кварта','Тритон','Квинта','М. секста','Б. секста','М. септима','Б. септима','Октава'];
+function intervalDiagram(d){
+  const [base]=card.points;
+  // The tuning difference already includes the G to B correction.
+  const offsets=range(Math.min(3,6-base.s)).map(gap=>({
+    gap,delta:d-(OPEN[base.s+gap]-OPEN[base.s])
+  }));
+  const preferred=offsets[card.gap];
+  const {gap,delta}=Math.abs(preferred.delta)<=5?preferred:
+    offsets.sort((a,b)=>Math.abs(a.delta)-Math.abs(b.delta))[0];
+  const rows=offsets.length,cols=Math.max(5,Math.abs(delta)+1);
+  const step=100/cols,x=54-delta*step/2;
+  const y=i=>28+(prefs.stringOrder==='view'?1:-1)*(i-(rows-1)/2)*18;
+  const shift=delta===0?'тот же лад':(delta>0?'+':'−')+Math.abs(delta)+' л.';
+  return `<div class="diagram" aria-label="${INTERVALS[d]}, ${d} пт">
+    <b>${shortIntervals[d]}</b>
+    <svg viewBox="0 0 108 56" aria-hidden="true">
+      ${range(cols+1).map(i=>`<path d="M${4+i*step} 3v50" stroke="#464658"/>`).join('')}
+      ${range(rows).map(i=>`<path d="M4 ${y(i)}h100" stroke="#a6a8bc"/>`).join('')}
+      <circle cx="${x}" cy="${y(0)}" r="6" fill="var(--red)"/>
+      <circle cx="${x+delta*step}" cy="${y(gap)}" r="6" fill="var(--accent)"/>
+    </svg>
+    <span>${6-base.s-gap}-я · ${shift}</span>
+  </div>`;
+}
+function openPeek(){
+  if($('peek').hidden||!card||card.topic!=='interval')return;
+  $('peekHeading').textContent='Интервалы от '+(6-card.points[0].s)+'-й струны';
+  $('peekGuide').innerHTML='<b>● Опора</b> · <b>● Цель</b> · сдвиг от исходного лада';
+  $('peekGrid').innerHTML=range(12).map(i=>intervalDiagram(i+1)).join('');
+  $('peekOverlay').hidden=false;
+  $('peek').setAttribute('aria-expanded','true');
+}
+function closePeek(){
+  $('peekOverlay').hidden=true;
+  $('peek').setAttribute('aria-expanded','false');
+}
+const peek=$('peek');
+peek.onpointerdown=e=>{
+  if(e.button!==0||!e.isPrimary)return;
+  e.preventDefault();
+  if(peek.hasPointerCapture(e.pointerId))peek.releasePointerCapture(e.pointerId);
+  openPeek();
+};
+peek.oncontextmenu=e=>e.preventDefault();
+peek.onkeydown=e=>{
+  if(e.key===' '||e.key==='Enter'){e.preventDefault();openPeek();}
+};
+peek.onkeyup=peek.onblur=peek.onpointerleave=closePeek;
+for(const event of ['pointerup','pointercancel','blur','pagehide'])window.addEventListener(event,closePeek);
+document.addEventListener('visibilitychange',closePeek);
 $('track').onpointerdown=e=>{
   dragged=false;
   if(e.pointerType!=='mouse'||e.button!==0)return;
@@ -1551,7 +1825,7 @@ $('version').textContent='v'+APP_VERSION;
 soundUI();
 try{
   const tab=JSON.parse(sessionStorage.getItem(SESSION_KEY));
-  if([APP_VERSION,'1.6.1','1.6.0','1.5.1','1.5.0','1.4.0','1.3.1','1.3.0','1.2.1','1.2.0','1.1.2','1.1.1','1.1.0','1.0.2'].includes(tab?.version)){
+  if([APP_VERSION,'1.7.0','1.6.2','1.6.1','1.6.0','1.5.1','1.5.0','1.4.0','1.3.1','1.3.0','1.2.1','1.2.0','1.1.2','1.1.1','1.1.0','1.0.2'].includes(tab?.version)){
     for(const state of Object.values(tab.sessions))state.zone??=zoneSignature({lo:0,hi:LAST});
     if(['guess','build','identify'].includes(tab.mode))lastTrainer=tab.mode;
     Object.assign(sessions,tab.sessions);

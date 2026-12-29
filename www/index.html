@@ -133,6 +133,7 @@
         <div id="tools">
           <button id="play" data-icon="wave">Слушать</button>
           <button id="hint" data-icon="bulb">Подсказка</button>
+          <button id="peek" aria-controls="peekOverlay" aria-expanded="false" aria-label="Схемы интервалов, удерживайте" hidden>Схемы</button>
           <button id="clear" data-icon="erase">Очистить</button>
         </div>
         <div id="tip" role="status" hidden></div>
@@ -222,5 +223,13 @@
       <button id="heatCancel">Отмена</button><button id="heatErase">Очистить карту</button>
     </div>
   </dialog>
+  <aside id="peekOverlay" hidden>
+    <div id="peekSheet">
+      <h2 id="peekHeading"></h2>
+      <div id="peekGuide"></div>
+      <div id="peekGrid"></div>
+      <p>Отпустите кнопку, чтобы вернуться</p>
+    </div>
+  </aside>
 </body>
 </html>
