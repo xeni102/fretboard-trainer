@@ -37,25 +37,26 @@ jobs:
           npx cap add android
           npx cap sync android
 
-          # Генерируем постоянный ключ с фиксированной датой создания, чтобы подпись всегда совпадала
-          keytool -genkeypair -v -keystore android/app/my-release-key.jks \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -alias fretboard -storepass 123456 -keypass 123456 \
-            -dname "CN=Fretboard, OU=Dev, O=Guitar, L=Moscow, S=Moscow, C=RU" \
-            -startdate "2025/01/01 00:00:00"
+          if [ ! -f "my-release-key.jks" ]; then
+            keytool -genkeypair -v -keystore my-release-key.jks \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -alias fretboard -storepass 123456 -keypass 123456 \
+              -dname "CN=Fretboard, OU=Dev, O=Guitar, L=Moscow, S=Moscow, C=RU"
+          fi
 
-          # Увеличиваем versionCode на каждый запуск и подписываем APK
           sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/" android/app/build.gradle
           cd android
           chmod +x gradlew
           ./gradlew assembleRelease \
-            -Pandroid.injected.signing.store.file=$(pwd)/app/my-release-key.jks \
+            -Pandroid.injected.signing.store.file=$(pwd)/../my-release-key.jks \
             -Pandroid.injected.signing.store.password=123456 \
             -Pandroid.injected.signing.key.alias=fretboard \
             -Pandroid.injected.signing.key.password=123456
 
-      - name: Upload APK
+      - name: Upload APK and Keystore
         uses: actions/upload-artifact@v4
         with:
           name: FretboardTrainer-Offline
-          path: android/app/build/outputs/apk/release/app-release.apk
+          path: |
+            android/app/build/outputs/apk/release/app-release.apk
+            my-release-key.jks
