@@ -129,9 +129,11 @@
     <section id="exercise">
       <div class="question">
         <h2 id="title"></h2>
+        <div id="studyFormula" hidden></div>
         <div id="detail"></div>
         <div id="tools">
           <button id="play" data-icon="wave">Слушать</button>
+          <button id="studyToggle" hidden>По памяти</button>
           <button id="hint" data-icon="bulb">Подсказка</button>
           <button id="peek" aria-controls="peekOverlay" aria-expanded="false" aria-label="Схемы интервалов, удерживайте" hidden>Схемы</button>
           <button id="clear" data-icon="erase">Очистить</button>
@@ -145,6 +147,7 @@
         </div>
       </section>
       <div id="panHint" hidden>Прокрутите гриф, чтобы увидеть остальные лады</div>
+      <div id="studyStatus" role="status" hidden></div>
       <div class="view-controls">
         <div id="labels" aria-label="Подписи точек">
           <button data-label="none" title="Скрыть названия">Без подписей</button>

@@ -264,7 +264,8 @@ dialog h3{margin-top:20px;font-size:17px}
 .level-body{flex:1;padding:14px 16px;background:var(--panel);border:1px solid #36394b;border-radius:17px}
 .available .level-body{background:var(--tint);border-color:var(--accent)}
 .level:enabled:hover .level-body{border-color:#ded2ff}
-.level:disabled .level-body{background:#191a22;color:#c4c5d4;border-color:#292b36}
+.level:disabled .level-body,.preview-only .level-body{background:#191a22;color:#c4c5d4;border-color:#292b36}
+.preview-only .level-foot{color:var(--accent)}
 .level-top{gap:7px;line-height:1.25}
 .level-top svg{width:18px;color:var(--accent)}
 .level-detail{display:block;margin:5px 0 10px;color:var(--muted);font-size:13px;font-weight:400}
@@ -279,6 +280,34 @@ dialog h3{margin-top:20px;font-size:17px}
 #lives:empty{width:72px}
 #levelBar b{font-size:15px}
 #levelTask{width:100%;color:var(--muted);font-size:14px}
+#studyFormula{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin:10px auto}
+#studyFormula span{display:flex;gap:5px;align-items:center;font-size:14px;font-weight:600;background:var(--panel);border-radius:8px;padding:4px 7px}
+#studyFormula b{color:var(--tone)}
+#studyStatus{background:var(--tint);border-radius:10px;color:#e0d7ff;text-align:center;padding:8px;font-size:14px;margin-top:10px}
+.studying #detail{color:#cecedc;text-wrap:pretty}
+.studying #levelTask{color:var(--accent)}
+.studying #levelBar,.studying #tools{margin-top:0}
+.studying #progress{margin-top:7px}
+.studying .question{margin:10px auto 0}
+.studying #answers{gap:6px 10px;margin-top:8px}
+.studying #answers button{min-height:48px}
+.studying #answers p{grid-column:1/-1;text-align:center}
+.studying .view-controls{margin-top:8px}
+.studying #studyFormula{margin:7px auto}
+@media(max-height:840px){
+  .studying #levelNumber,.studying #lives{display:none}
+  .studying #levelTask{grid-area:1/2/2/-1;text-align:right;font-size:13px}
+  .studying #progress{margin:0}
+  .studying .question{margin-top:6px}
+  .studying #detail{line-height:1.32}
+  .studying #title{font-size:19px}
+  .studying #studyFormula{margin:5px auto}
+  .studying #studyStatus{margin-top:6px;padding:6px}
+}
+#tools #studyToggle{color:var(--accent)}
+#answers #skipStudy{grid-column:1/-1;color:var(--muted);font-size:14px;min-height:44px}
+#answers #prevStudy:disabled{opacity:.4}
+#steps .seen{background:#7665ae}
 #backToMap,#resultMap{color:var(--accent);font-size:14px}
 #lives{margin-left:auto;gap:4px;color:#424557}
 #lives .live{color:var(--red)}

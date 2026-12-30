@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = '1.7.1';
+const APP_VERSION = '1.8.0';
 const $ = id => document.getElementById(id);
 const $$ = selector => Array.from(document.querySelectorAll(selector));
 const mod = n => ((n % 12) + 12) % 12;
@@ -397,6 +397,7 @@ const notesTask=(lo,hi,strings)=>({...task('notes','guess',lo,hi),strings});
 const bass=[6,5], treble=[1,2,3,4];
 const stringTasks=(lo,hi,strings=[...bass,...treble])=>strings.map(s=>notesTask(lo,hi,[s]));
 const openNames=['C','A','G','E','D','Am','Em','Dm'];
+const barreTypes=['','m','7','m7'];
 const openTask=(mode,name)=>task('basic',mode,0,4,c=>!c.shape&&(name?c.name===name:openNames.includes(c.name)));
 const intervalTask=(d,mode,accept)=>task('interval',mode,0,12,c=>c.d===d&&accept(c));
 const triadTasks=groups=>groups.flatMap(g=>range(3).map(inv=>
@@ -428,7 +429,7 @@ const CAMPAIGN_LEVELS=[
 
   lesson(3,'Бас до октавы','Ноты 6-й и 5-й струн · лады 0–12',stringTasks(0,12,bass)),
   lesson(3,'Баррэ в формах E и A','Мажор, минор, 7 и m7 · лады 1–12',
-    ['E','A'].flatMap(shape=>['','m','7','m7'].map(suffix=>
+    ['E','A'].flatMap(shape=>barreTypes.map(suffix=>
       task('basic','build',1,12,c=>c.shape===shape&&c.kind===QUALITIES[suffix])))),
   lesson(3,'Все шесть струн','Ноты на ладах 0–12',stringTasks(0,12)),
   lesson(3,'Высокий регистр','Все струны · лады 12–21',stringTasks(12,21)),
@@ -448,9 +449,10 @@ const CAMPAIGN_LEVELS=[
     bass.flatMap(s=>Object.keys(SHELLS).map(kind=>task('shell','build',0,LAST,c=>6-c.points[0].s===s&&c.kind===kind)))),
   lesson(6,'Опорные ноты','Найди звуки аккорда внутри бокса гаммы',[toneTask]),
   lesson(6,'Проверка основ','Главы 1–6 · лады 0–21',[
-    notesTask(0,11),notesTask(12,21),task('interval','guess',0,LAST),task('basic','build',0,LAST),
-    task('triad','build',0,LAST),task('caged','guess',0,LAST),task('shell','build',0,LAST),
-    task('scale','identify',0,LAST),toneTask
+    notesTask(0,11),notesTask(12,21),task('interval','guess',0,LAST),
+    task('basic','build',0,12,c=>c.shape?barreTypes.some(s=>QUALITIES[s]===c.kind):openNames.includes(c.name)),
+    task('triad','build',0,LAST,c=>group(c)!==STRING_GROUPS[3]),task('caged','guess',0,LAST),task('shell','build',0,LAST),
+    task('scale','identify',0,LAST,c=>c.kind==='Мин. пентатоника'),toneTask
   ],true),
 
   lesson(7,'7.1 · Основной вид','Maj7, m7, 7 и m7b5 на струнах 1–2–3–4',
@@ -507,12 +509,14 @@ function campaignDeck(level){
     library[t.topic].filter(c=>matchesZone(c,t)&&t.accept(c))}));
   const cards=[];
   while(cards.length<level.size){
+    // Compare the four qualities at the same fret before transferring the shape.
+    const barreFret=level.chapter===3&&!cards.length?pick(range(8))+2:null;
     const pass=shuffled(pools);
     if(pass.length>1&&pass[0].t===cards.at(-1)?.task)pass.push(pass.shift());
     const degrees=shuffled(SCALES['Мин. пентатоника']);
     for(const {t,pool} of pass){
       const fresh=pool.filter(c=>!cards.some(q=>q.id===c.id));
-      const c=pick(fresh.length?fresh:pool);
+      const c=barreFret&&t.topic==='basic'?pool.find(q=>q.lo===barreFret):pick(fresh.length?fresh:pool);
       const targetDegree=t.mode==='identify'&&c.kind==='Мин. пентатоника'?degrees.pop():undefined;
       const entry={...c,task:t,targetDegree};
       if(zone)entry.zone=zone;
@@ -553,6 +557,8 @@ function readStars(){
 }
 let bestStars=readStars();
 const unlocked=i=>i===0||bestStars[i-1]>0;
+const hasDiagram=c=>!['notes','interval'].includes(c.topic);
+const canPreview=level=>!level.exam&&level.tasks.some(hasDiagram);
 const starsHTML=n=>`<span class="stars" role="img" aria-label="Звёзд — ${n} из 3">${range(3).map(i=>
   `<i class="${i<n?'earned':''}">${icon('star')}</i>`).join('')}</span>`;
 function renderMap(){
@@ -562,6 +568,7 @@ function renderMap(){
     <div class="path-score"><b>${done===total?'Путь пройден!':'Пройдено'} · ${done} из ${total}</b>
       <span class="earned">${icon('star')} ${sum} / ${total*3}</span></div>
     <div class="path-line"><div style="width:${100*done/total}%"></div></div>
+    <p>Разбирай аккорды без таймера даже в закрытых уроках. В проверке будут те же аппликатуры.</p>
     <p>Следующий уровень откроется при 100% верных ответов. Звёзды зависят от среднего времени на карточку.</p>
     <div class="path-rules">${['Любое время','≤ '+seconds(TWO_STARS_MS),'≤ '+seconds(THREE_STARS_MS)].map((text,i)=>`<span>${starsHTML(i+1)} ${text}</span>`).join('')}</div>
     <p>На экзамене тоже нужно 100%. Третья ошибка сразу завершает попытку.</p>
@@ -574,12 +581,13 @@ function renderMap(){
       <h2>${name}</h2>
       ${levels.map(l=>{
         const i=CAMPAIGN_LEVELS.indexOf(l),passed=bestStars[i]>0;
-        return `<button class="level ${passed?'passed':unlocked(i)?'available':''}" data-level="${i}" ${unlocked(i)?'':'disabled'}>
+        const preview=!unlocked(i)&&canPreview(l);
+        return `<button class="level ${passed?'passed':unlocked(i)?'available':preview?'preview-only':''}" data-level="${i}" ${unlocked(i)||preview?'':'disabled'}>
           <span class="milestone">${unlocked(i)?i+1:icon('lock')}</span>
           <span class="level-body">
             <span class="level-top">${l.exam?icon('trophy'):''}${l.exam&&i!==total-1?'Экзамен · ':''}${l.title}</span>
             <span class="level-detail">${l.detail}</span>
-            <span class="level-foot">${starsHTML(bestStars[i])} ${l.size} карточек ${unlocked(i)?icon('next'):''}</span>
+            <span class="level-foot">${starsHTML(bestStars[i])} ${preview?'Только разбор':l.size+' карточек'} ${unlocked(i)||preview?icon('next'):''}</span>
           </span>
         </button>`;
       }).join('')}
@@ -596,6 +604,7 @@ function scrollTopScreen(){
 }
 function setScene(name,title){
   scene=name;
+  setStudyVisible(false);
   const trainer=name==='trainer',practice=trainer||name==='book';
   $('home').hidden=name!=='home';
   $('workspace').hidden=name==='home';
@@ -668,18 +677,131 @@ $('campaignMap').onclick=e=>{
   const button=e.target.closest('[data-level],[data-start]');
   if(button)startLevel(Number(button.dataset.level??button.dataset.start));
 };
-function startLevel(index){
+function startLevel(index,retryDeck){
   const level=CAMPAIGN_LEVELS[index];
-  if(!level||!unlocked(index))return;
+  if(!level||(!unlocked(index)&&!canPreview(level)))return;
   run={index,level,elapsedMs:0};
   setScene('level',(level.exam?'Экзамен':'Уровень')+' '+(index+1));
-  deck=campaignDeck(level);
+  deck=retryDeck??campaignDeck(level);
   history=[];
   $('exercise').hidden=$('progress').hidden=false;
   $('levelNumber').textContent=level.title;
+  run.examples=studyExamples(level,deck);
+  if(run.examples.length)showExample(0);
+  else showCard();
+  scrollTopScreen();
+}
+const studying=()=>mode==='study';
+function studyExamples(level,cards){
+  const examples=cards.filter(hasDiagram);
+  if(level.exam)return examples; // Keep progressions in playing order.
+  // Start with one example per task, in lesson order. Save transpositions for last.
+  const first=level.tasks.map(t=>examples.find(c=>c.task===t)).filter(Boolean);
+  const ordered=[...first,...examples.filter(c=>!first.includes(c))];
+  return ordered.filter((c,i)=>ordered.findIndex(q=>q.id===c.id&&q.task.third===c.task.third)===i);
+}
+function setStudyVisible(visible){
+  $('workspace').classList.toggle('studying',visible);
+  for(const id of ['studyFormula','studyToggle','studyStatus'])$(id).hidden=!visible;
+}
+function studyText(c){
+  const root=NOTES[c.root],bass=c.points[0];
+  const low=`В басу ${note(c,bass)} (${degreeLabel(c,degree(c,bass))}).`;
+  switch(c.topic){
+    case 'basic':{
+      if(!c.shape)return `Красным отмечен основной тон ${root} (R). Лад 0 — открытая струна. Струны без точек не играй.`;
+      const e=c.shape==='E',third=e?3:2,seventh=e?4:3;
+      const minor=c.kind===QUALITIES.m||c.kind===QUALITIES.m7;
+      const seven=c.kind===QUALITIES[7]||c.kind===QUALITIES.m7;
+      const base=`Форма ${c.shape} · баррэ на ${c.lo}-м ладу от ${e?6:5}-й струны. `;
+      if(seven)return base+`Добавь к ${root}${minor?'m':''} малую септиму (♭7). Для этого опусти ноту на ${seventh}-й струне на два лада (${c.lo+2} → ${c.lo}).`;
+      if(minor)return base+`В ${root} опусти терцию на один лад на ${third}-й струне (${c.lo+(e?1:2)} → ${c.lo+(e?0:1)}). Ступень 3 станет ♭3.`;
+      return base+`Сдвинь открытый ${c.shape} на ${c.lo} ладов. Указательный палец заменяет порожек. ${e?'Звучат все струны.':'Шестую не играй.'}`;
+    }
+    case 'triad':
+      return `${c.kind==='Уменьшённое'?'В уменьшённом трезвучии понижены терция и квинта.':'В обращениях меняется нижняя нота, состав сохраняется.'} ${low} Струны ${group(c)}.`;
+    case 'caged':
+      return `Найди контур открытого аккорда ${c.variant.slice(-1)}. Буква формы описывает расположение пальцев. Красные точки показывают основной тон ${root}.`;
+    case 'scale':
+      return 'Начни с красной точки (R). Пройди пять ступеней минорной пентатоники по порядку. Через октаву они повторяются.';
+    case 'shell':
+      return `Оставь основной тон, терцию и септиму. Квинту пропусти. ${bass.s===0?'От 6-й струны пропусти 5-ю, затем сыграй септиму и терцию.':'От 5-й струны сыграй три соседние струны подряд.'}`;
+    case 'tones':
+      return `Серые точки — ${description(c.box)}. Найди все повторы каждой ноты аккорда ${c.name} в этом боксе.`;
+    case 'drop2':
+      return `В Drop 2 второй сверху голос опускают на октаву. ${low} От баса к верхней струне — ${c.points.map(p=>DEG[degree(c,p)]).join(' → ')}.`;
+    case 'extension':
+      if(c.kind.startsWith('sus'))return `Вместо терции сыграй ${c.kind==='sus2'?'секунду (2)':'кварту (4)'}. Основной тон и квинта остаются на месте.`;
+      return `Нона (9) — секунда через октаву. ${c.kind.includes('add')?'Добавь её к трезвучию без септимы.':'Сохрани терцию и септиму, пропусти квинту и добавь нону.'}`;
+    case 'spread':
+      return `Перенеси среднюю ноту трезвучия на октаву вверх. ${low} Играй только струны ${group(c)}.`;
+    case 'diatonic':
+      return `${ROMAN[c.index]} — аккорд ${c.index+1}-й ступени в ${NOTES[c.scaleRoot]} мажоре. От ${c.rootName} бери звуки гаммы через один. ${c.variant}. ${low}`;
+    case 'voice':
+      return `Пунктиром показан ${c.source.name}. Сдвиги по струнам от баса к верхнему голосу — ${c.points.map((p,i)=>{const d=p.f-c.source.points[i].f;return d>0?'+'+d:d;}).join(' · ')}. Ноль означает, что нота остаётся на месте.`;
+  }
+}
+function showExample(index){
+  silence();
+  mode='study';
+  run.exampleIndex=index;
+  card=run.examples[index];
+  checked=false;
+  selected=[];
+  run.fromMemory=false;
+  buildLabel='degree';
+  setStudyVisible(true);
+  $('labels').hidden=$('clear').hidden=false;
+  $('hint').hidden=$('peek').hidden=$('tip').hidden=true;
+  $('play').disabled=false;
+  $('lives').replaceChildren();
+  $('lives').removeAttribute('aria-label');
+  $('levelTask').textContent='Разбор без таймера и оценок';
+  const n=run.examples.length,last=index===n-1;
+  $('counter').innerHTML=`<b>${index+1}</b> / ${n}`;
+  $('steps').innerHTML=range(n).map(i=>`<span class="${i<index?'seen':i===index?'current':''}"></span>`).join('');
+  $('title').textContent=card.topic==='tones'||card.topic==='diatonic'?card.name:description(card);
+  const degrees=[...new Set(card.points.map(p=>degree(card,p)))].sort((a,b)=>a-b);
+  if(card.topic==='extension'&&NINTHS[card.kind])degrees.push(...degrees.splice(degrees.indexOf(2),1));
+  $('studyFormula').innerHTML=degrees.map(d=>{
+    const p=card.points.find(q=>degree(card,q)===d);
+    return `<span><b style="--tone:var(--${color(d)})">${degreeLabel(card,d)}</b>${note(card,p)}</span>`;
+  }).join('');
+  $('detail').textContent=studyText(card);
+  $('response').replaceChildren();
+  const preview=!unlocked(run.index);
+  const begin=preview?'К карте':run.level.exam?'Начать экзамен':'Начать проверку';
+  $('answers').innerHTML=`<button id="prevStudy" class="secondary" ${index?'':'disabled'}>Назад</button>
+    <button id="nextStudy" class="primary">${last?begin:'Дальше '+icon('next')}</button>
+    ${preview?`<p class="small">Проверка откроется после уровня ${run.index}.</p>`:
+      last?'':`<button id="skipStudy">Сразу к ${run.level.exam?'экзамену':'проверке'}</button>`}`;
+  $('prevStudy').onclick=()=>showExample(index-1);
+  $('nextStudy').onclick=last?(preview?showMap:beginTest):()=>showExample(index+1);
+  if(!last&&!preview)$('skipStudy').onclick=beginTest;
+  updateStudy();
+  draw();
+  scrollTopScreen();
+}
+function beginTest(){
+  if(!unlocked(run.index))return;
+  setStudyVisible(false);
+  $('labels').hidden=true;
   showCard();
   scrollTopScreen();
 }
+function updateStudy(miss=false){
+  $('studyToggle').textContent=run.fromMemory?'Показать схему':'По памяти';
+  const next=card.points.find(p=>!contains(selected,p));
+  $('studyStatus').textContent=!next?'Собрано верно! Можно повторить или идти дальше.':
+    miss?(run.fromMemory?'Здесь нет нужной точки. Попробуй ещё раз.':`Попробуй на ${6-next.s}-й струне, лад ${next.f}.`):
+    `${run.fromMemory?'Собери по памяти':'Нажимай на отмеченные точки'} · ${selected.length} из ${card.points.length}`;
+}
+$('studyToggle').onclick=()=>{
+  run.fromMemory=!run.fromMemory;
+  if(run.fromMemory)selected=[];
+  updateStudy();
+  paint();
+};
 function prepareTask(c){
   mode=c.task.mode;
   $('answers').classList.toggle('identify',identify());
@@ -725,7 +847,7 @@ function finishLevel(){
     ${stars&&!last?`<button class="primary" id="nextLevel">Следующий уровень ${icon('next')}</button>`:''}
     <button class="${stars&&!last?'secondary':'primary'}" id="retryLevel">${stars?'Пройти ещё раз':'Попробовать снова'}</button>
     <button id="resultMap">К карте уровней</button>`;
-  $('retryLevel').onclick=()=>startLevel(index);
+  $('retryLevel').onclick=()=>startLevel(index,!stars&&run.examples.length?deck:null);
   if($('nextLevel'))$('nextLevel').onclick=()=>startLevel(index+1);
   $('resultMap').onclick=showMap;
   scrollTopScreen();
@@ -845,11 +967,11 @@ function draw(center=true){
     svg+=`<path class="target-string" d="M0 ${y(card.points[1].s)}h${total}" stroke="var(--accent)" stroke-width="2.5" opacity=".88" pointer-events="none"/>`;
   }
   svg+='<g id="dots" pointer-events="none"></g>';
-  if((build()&&!checked)||book()||inZone){
+  if((build()&&!checked)||book()||inZone||studying()){
     for(let f=0;f<=LAST;f++)for(let s=0;s<6;s++){
       if(card.topic==='tones'&&!contains(card.box.points,point(s,f)))continue;
-      if((build()&&zone&&(f<zone.lo||f>zone.hi))||
-        (build()&&card.stringsLabel&&!card.points.some(p=>p.s===s))||
+      if(((build()||studying())&&zone&&(f<zone.lo||f>zone.hi))||
+        ((build()||studying())&&card.stringsLabel&&!card.points.some(p=>p.s===s))||
         (run&&(f<card.task.lo||f>card.task.hi||card.topic==='triad'&&!card.points.some(p=>p.s===s)))||
         (inZone&&(f<card.lo||f>card.hi||zoneFor().strings&&!zoneFor().strings.includes(6-s)))){
         svg+=`<rect x="${f*step}" y="${y(s)-spacing/2}" width="${step}" height="${spacing}" fill="#09091099"/>`;
@@ -870,8 +992,8 @@ function draw(center=true){
 }
 function paint(){
   const {x,y,spacing,step}=geom;
-  const dots=book()?bookPoints:build()&&!checked?selected:card.points;
-  const labelMode=card.topic==='notes'?(book()||checked?'note':'none')
+  const dots=book()?bookPoints:(build()&&!checked||studying()&&run.fromMemory)?selected:card.points;
+  const labelMode=studying()?buildLabel:card.topic==='notes'?(book()||checked?'note':'none')
     :sprint||run&&!checked?'none':identify()?(checked?questionType:'none'):build()?buildLabel:prefs.label;
   const radius=Math.min(20,spacing*.46,step*.46);
   let svg='';
@@ -893,11 +1015,12 @@ function paint(){
     const d=degree(card,p),cx=x(p.f),cy=y(p.s);
     const marked=identify()&&card.topic!=='notes'&&key(p)===key(target);
     const label=marked&&!checked?'?':labelMode==='note'?note(card,p):labelMode==='degree'?degreeLabel(card,d):'';
-    const masked=(identify()||run&&!build())&&!checked;
+    const masked=(identify()||run&&!build()&&!studying())&&!checked;
     const missing=checked&&build()&&!contains(selected,p);
     const fill=card.topic==='notes'?(build()&&checked?(missing?'#ffd052':'var(--green)'):'#bcb3ff')
       :card.topic==='tones'&&build()&&!checked?'#c2a4ff'
       :marked?'#ffd052':masked?(d===0&&prefs.highlightRoot&&!run?'var(--red)':'#bcb3e9'):`var(--${color(d)})`;
+    if(studying()&&contains(selected,p))svg+=`<circle cx="${cx}" cy="${cy}" r="${radius+1}" fill="none" stroke="white" stroke-width="3"/>`;
     svg+=`<circle cx="${cx}" cy="${cy+1.5}" r="${radius+1.5}" fill="#140e13" opacity=".64"/>
       <circle class="${marked?(checked?'target':'target pulse'):''}" cx="${cx}" cy="${cy}" r="${radius}" fill="${fill}" stroke="${missing?'white':'#ffffff55'}" stroke-width="${missing?2:1}" stroke-dasharray="${missing?'4 3':'none'}"/>`;
     if(label.length>3&&label.includes('/')){
@@ -1429,7 +1552,7 @@ function updateCount(){
 }
 function check(choice,reveal=false){
   if(sprint)return sprintAnswer(choice);
-  if(checked||book())return;
+  if(checked||book()||studying())return;
   checked=true;
   const ok=!reveal&&(build()?selected.length===card.points.length&&card.points.every(p=>contains(selected,p)):choice===correctAnswer);
   if(run)recordLevel(ok);
@@ -1704,7 +1827,11 @@ window.addEventListener('pointercancel',()=>{drag=null;});
 $('neck').onclick=e=>{
   if(dragged||!e.target.matches('.cell')||checked)return;
   const p=point(+e.target.dataset.s,+e.target.dataset.f);
-  if(book()){
+  if(studying()){
+    const hit=contains(card.points,p);
+    if(hit)togglePoint(selected,p);
+    updateStudy(!hit);
+  }else if(book()){
     togglePoint(bookPoints,p);bookEdited=true;
     bookPoints.sort((a,b)=>a.m-b.m);
     updateBook();
@@ -1715,7 +1842,8 @@ $('neck').onclick=e=>{
   paint();pluck([p]);
 };
 $('clear').onclick=()=>{
-  if(book()){bookPoints=[];bookEdited=true;updateBook();}
+  if(studying()){selected=[];updateStudy();}
+  else if(book()){bookPoints=[];bookEdited=true;updateBook();}
   else{selected=locked?[locked]:[];updateCount();}
   paint();
 };
@@ -1748,7 +1876,7 @@ $('play').onclick=()=>{
 $('sound').onclick=()=>{prefs.sound=!prefs.sound;silence();soundUI();save();};
 $('rotate').onclick=()=>{prefs.vertical=!prefs.vertical;save();draw();};
 $$('[data-label]').forEach(el=>el.onclick=()=>{
-  if(build())buildLabel=el.dataset.label;
+  if(build()||studying())buildLabel=el.dataset.label;
   else{prefs.label=el.dataset.label;save();}
   paint();
 });
@@ -1825,7 +1953,7 @@ $('version').textContent='v'+APP_VERSION;
 soundUI();
 try{
   const tab=JSON.parse(sessionStorage.getItem(SESSION_KEY));
-  if([APP_VERSION,'1.7.0','1.6.2','1.6.1','1.6.0','1.5.1','1.5.0','1.4.0','1.3.1','1.3.0','1.2.1','1.2.0','1.1.2','1.1.1','1.1.0','1.0.2'].includes(tab?.version)){
+  if([APP_VERSION,'1.7.1','1.7.0','1.6.2','1.6.1','1.6.0','1.5.1','1.5.0','1.4.0','1.3.1','1.3.0','1.2.1','1.2.0','1.1.2','1.1.1','1.1.0','1.0.2'].includes(tab?.version)){
     for(const state of Object.values(tab.sessions))state.zone??=zoneSignature({lo:0,hi:LAST});
     if(['guess','build','identify'].includes(tab.mode))lastTrainer=tab.mode;
     Object.assign(sessions,tab.sessions);

@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_VERSION = '1.7.1';
+const CACHE_VERSION = '1.8.0';
 const CACHE_PREFIX = 'fretboard-trainer:' + self.registration.scope + ':';
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
 const ASSETS = [
